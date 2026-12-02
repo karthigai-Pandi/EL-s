@@ -4,7 +4,7 @@ import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
 import helmet from "helmet";
 import { Prisma, PrismaClient, OrderStatus } from "@prisma/client";
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import Razorpay from "razorpay";
 import { z } from "zod";
@@ -137,8 +137,6 @@ const orderSchema = z.object({
   fulfillment: z.enum(["delivery", "pickup"]),
   address: z.string().trim().max(300).optional().default(""),
   notes: z.string().trim().max(1000).optional().default(""),
-  designFileKey: z.string().regex(/^artwork\/[a-f0-9]{32}\.[a-z0-9]{2,5}$/i),
-  designFileName: z.string().min(1).max(180),
 }).superRefine((value, context) => {
   if (value.fulfillment === "delivery" && value.address.length < 8) context.addIssue({ code: "custom", path: ["address"], message: "Enter a complete delivery address." });
 });
@@ -152,10 +150,6 @@ app.post("/api/orders", express.json({ limit: "20kb" }), asyncRoute(async (reque
     Promise.resolve(finishOptions[input.finish]),
   ]);
   if (!service?.active) return response.status(400).json({ error: "That service is not currently available." });
-  const { bucket, client: storageClient } = getStorage();
-  const artwork = await storageClient.send(new HeadObjectCommand({ Bucket: bucket, Key: input.designFileKey }));
-  if (!artwork.ContentLength || artwork.ContentLength > maxUploadBytes) return response.status(400).json({ error: "Artwork is empty or too large." });
-
   const ratePerSqft = Number(service.ratePerSqft);
   const areaSqft = input.widthFt * input.heightFt;
   const totalPaise = Math.round(ratePerSqft * areaSqft * input.quantity * finish) * 100;
@@ -168,7 +162,7 @@ app.post("/api/orders", express.json({ limit: "20kb" }), asyncRoute(async (reque
     ratePerSqft, optionLabel: input.finish, optionMultiplier: finish, totalPaise,
     customerName: input.customerName, phone: input.phone, email: input.email.toLowerCase(),
     fulfillment: input.fulfillment, address: input.fulfillment === "delivery" ? input.address : null,
-    notes: input.notes || null, designFileKey: input.designFileKey, designFileName: input.designFileName,
+    notes: input.notes || null,
   } });
 
   try {

@@ -2,11 +2,10 @@
 
 import { ChangeEvent, FormEvent, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronDown, FileUp, LoaderCircle, LockKeyhole, Plus, Minus, ShieldCheck } from "lucide-react";
+import { ChevronDown, LoaderCircle, LockKeyhole, MessageCircle, Plus, Minus, ShieldCheck } from "lucide-react";
 import { finishOptions, formatINR, type ServiceView } from "@/lib/catalog";
 import { clientApiUrl } from "@/lib/api";
 
-type UploadMeta = { key: string; name: string };
 type CheckoutPayload = { key: string; orderNumber: string; razorpayOrderId: string; amount: number; currency: "INR" };
 
 type RazorpayOptions = {
@@ -26,9 +25,6 @@ declare global {
   interface Window { Razorpay?: new (options: RazorpayOptions) => { open: () => void; on: (event: string, callback: (response: { error?: { description?: string } }) => void) => void }; }
 }
 
-const allowedExtensions = ["pdf", "ai", "png", "jpg", "jpeg"];
-const maxFileSize = 25 * 1024 * 1024;
-
 export function OrderBuilder({ services }: { services: ServiceView[] }) {
   const router = useRouter();
   const [serviceSlug, setServiceSlug] = useState(services[0]?.slug ?? "vinyl");
@@ -38,8 +34,6 @@ export function OrderBuilder({ services }: { services: ServiceView[] }) {
   const [heightIn, setHeightIn] = useState("0");
   const [quantity, setQuantity] = useState(1);
   const [finish, setFinish] = useState<(typeof finishOptions)[number]["id"]>("standard");
-  const [file, setFile] = useState<File | null>(null);
-  const [fileError, setFileError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [customer, setCustomer] = useState({ name: "", phone: "", email: "", fulfillment: "delivery", address: "", notes: "" });
@@ -54,24 +48,11 @@ export function OrderBuilder({ services }: { services: ServiceView[] }) {
   const heightValue = heightFeet + heightInches / 12;
   const area = widthValue * heightValue;
   const total = useMemo(() => (selectedService?.ratePerSqft ?? 0) * area * quantity * selectedFinish.multiplier, [selectedService, area, quantity, selectedFinish]);
+  const designMessage = `Hi EL Studio, I would like to discuss artwork for ${selectedService?.name ?? "a print order"}: ${widthFeet} ft ${widthInches} in × ${heightFeet} ft ${heightInches} in, quantity ${quantity}. Current estimate: ${formatINR(total)}.`;
+  const designWhatsAppUrl = `https://wa.me/918122669322?text=${encodeURIComponent(designMessage)}`;
 
   function updateCustomer(event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) {
     setCustomer((current) => ({ ...current, [event.target.name]: event.target.value }));
-  }
-
-  function chooseFile(event: ChangeEvent<HTMLInputElement>) {
-    const nextFile = event.target.files?.[0] ?? null;
-    setFileError("");
-    setFile(nextFile);
-    if (!nextFile) return;
-    const extension = nextFile.name.split(".").pop()?.toLowerCase() ?? "";
-    if (!allowedExtensions.includes(extension)) {
-      setFileError("Choose a PDF, AI, PNG or JPG artwork file.");
-      setFile(null);
-    } else if (nextFile.size > maxFileSize) {
-      setFileError("Files must be 25 MB or smaller.");
-      setFile(null);
-    }
   }
 
   async function getRazorpay() {
@@ -94,43 +75,12 @@ export function OrderBuilder({ services }: { services: ServiceView[] }) {
     return window.Razorpay;
   }
 
-  async function uploadArtwork(): Promise<UploadMeta> {
-    if (!file) throw new Error("Add your artwork file to continue.");
-    let presignResponse: Response;
-    try {
-      presignResponse = await fetch(clientApiUrl("api/uploads/presign"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileName: file.name, contentType: file.type || "application/octet-stream", fileSize: file.size }),
-      });
-    } catch (error) {
-      if (error instanceof TypeError) throw new Error("We could not reach the checkout service. Please check your connection and try again.");
-      throw error;
-    }
-
-    const presign = await presignResponse.json();
-    if (!presignResponse.ok) throw new Error(presign.error ?? "Could not prepare your artwork upload.");
-
-    let uploadResponse: Response;
-    try {
-      uploadResponse = await fetch(presign.uploadUrl, { method: "PUT", headers: { "Content-Type": presign.contentType }, body: file });
-    } catch (error) {
-      if (error instanceof TypeError) {
-        throw new Error("Artwork storage could not be reached. The studio's upload bucket or its CORS settings may not be configured.");
-      }
-      throw error;
-    }
-    if (!uploadResponse.ok) throw new Error(`Artwork upload failed (HTTP ${uploadResponse.status}). Check the upload bucket configuration.`);
-    return { key: presign.key, name: file.name };
-  }
-
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setMessage("");
     try {
       if (!selectedService || area <= 0) throw new Error("Enter a width and height greater than zero.");
-      const artwork = await uploadArtwork();
       let order: CheckoutPayload & { error?: string };
       try {
         const orderResponse = await fetch(clientApiUrl("api/orders"), {
@@ -141,7 +91,7 @@ export function OrderBuilder({ services }: { services: ServiceView[] }) {
             widthFeet, widthInches, heightFeet, heightInches, quantity, finish,
             customerName: customer.name, phone: customer.phone, email: customer.email,
             fulfillment: customer.fulfillment, address: customer.fulfillment === "delivery" ? customer.address : "",
-            notes: customer.notes, designFileKey: artwork.key, designFileName: artwork.name,
+            notes: customer.notes,
           }),
         });
         const responseText = await orderResponse.text();
@@ -220,13 +170,11 @@ export function OrderBuilder({ services }: { services: ServiceView[] }) {
         <label className="field-label finish-label" htmlFor="finish">03 <span>Material / finish</span></label>
         <div className="select-wrap"><select id="finish" value={finish} onChange={(event) => setFinish(event.target.value as typeof finish)}>{finishOptions.map((option) => <option value={option.id} key={option.id}>{option.label}{option.multiplier > 1 ? ` · +${Math.round((option.multiplier - 1) * 100)}%` : ""}</option>)}</select><ChevronDown size={17} /></div>
 
-        <label className="field-label upload-label" htmlFor="artwork">04 <span>Upload your artwork</span><small>PDF, AI, PNG, JPG · up to 25 MB</small></label>
-        <label className={`upload-drop ${file ? "has-file" : ""}`} htmlFor="artwork">
-          {file ? <Check size={19} /> : <FileUp size={19} />}
-          <span>{file ? file.name : "Choose a file or drop it here"}<small>{file ? `${(file.size / 1024 / 1024).toFixed(1)} MB · ready to upload` : "Artwork is transferred over an encrypted connection"}</small></span>
-          <input id="artwork" type="file" accept=".pdf,.ai,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" onChange={chooseFile} />
-        </label>
-        {fileError && <p className="form-error" role="alert">{fileError}</p>}
+        <p className="field-label upload-label">04 <span>Artwork details</span></p>
+        <div className="design-whatsapp">
+          <p>No file upload needed. Describe your design to us on WhatsApp, or continue to checkout now.</p>
+          <a href={designWhatsAppUrl} target="_blank" rel="noopener noreferrer"><MessageCircle size={16} /> Share design details on WhatsApp</a>
+        </div>
 
         <label className="field-label customer-label">05 <span>Your details</span></label>
         <div className="customer-grid">
@@ -247,7 +195,7 @@ export function OrderBuilder({ services }: { services: ServiceView[] }) {
         <p>Taxes and delivery, if applicable, are confirmed before production.</p>
       </div>
       {message && <p className="form-error checkout-message" role="alert">{message}</p>}
-      <button className="pay-button" type="submit" disabled={busy || !file || !selectedService || total <= 0}>
+      <button className="pay-button" type="submit" disabled={busy || !selectedService || total <= 0}>
         {busy ? <><LoaderCircle className="spin" size={17} /> Preparing secure checkout…</> : <>Continue to payment <span>{formatINR(total)}</span></>}
       </button>
       <p className="payment-trust"><LockKeyhole size={13} /> Secure checkout via Razorpay <span>·</span> UPI <span>·</span> RuPay <span>·</span> Cards <span>·</span> Net banking</p>

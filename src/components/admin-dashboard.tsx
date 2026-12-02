@@ -19,8 +19,8 @@ type AdminOrder = {
   email: string;
   fulfillment: string;
   address: string | null;
-  designFileKey: string;
-  designFileName: string;
+  designFileKey: string | null;
+  designFileName: string | null;
   status: string;
   paymentStatus: string;
   createdAt: string;
@@ -143,7 +143,7 @@ export function AdminDashboard() {
         {error && <p className="admin-alert" role="alert">{error}</p>}{notice && <p className="admin-notice" role="status">{notice}</p>}
         <section className="admin-panel"><div className="admin-panel-heading"><div><p className="eyebrow">01 / Fulfilment</p><h2>Recent orders <span>{orders.length}</span></h2></div></div>
           <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Order</th><th>Customer</th><th>Print</th><th>Total</th><th>Artwork</th><th>Status</th></tr></thead><tbody>
-            {orders.map((order) => <tr key={order.id}><td><strong>{order.orderNumber}</strong><small>{new Date(order.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</small></td><td>{order.customerName}<small><a href={`mailto:${order.email}`}>{order.email}</a> · {order.phone}</small>{order.fulfillment === "delivery" && order.address && <small>{order.address}</small>}</td><td>{order.serviceName}<small>{order.areaSqft.toFixed(2)} sq ft × {order.quantity}</small></td><td>{formatINR(order.totalPaise / 100)}<small>{order.paymentStatus}</small></td><td><button className="artwork-link" onClick={() => void openArtwork(order.designFileKey)}>{order.designFileName} ↗</button></td><td><select aria-label={`Status for ${order.orderNumber}`} value={order.status} onChange={(event) => void updateStatus(order.orderNumber, event.target.value)}>{orderStatuses.map((status) => <option value={status} key={status}>{status.replaceAll("_", " ")}</option>)}</select></td></tr>)}
+            {orders.map((order) => <tr key={order.id}><td><strong>{order.orderNumber}</strong><small>{new Date(order.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</small></td><td>{order.customerName}<small><a href={`mailto:${order.email}`}>{order.email}</a> · {order.phone}</small>{order.fulfillment === "delivery" && order.address && <small>{order.address}</small>}</td><td>{order.serviceName}<small>{order.areaSqft.toFixed(2)} sq ft × {order.quantity}</small></td><td>{formatINR(order.totalPaise / 100)}<small>{order.paymentStatus}</small></td><td>{order.designFileKey ? <button className="artwork-link" onClick={() => { if (order.designFileKey) void openArtwork(order.designFileKey); }}>{order.designFileName ?? "Open artwork"} ↗</button> : <span>No file uploaded</span>}</td><td><select aria-label={`Status for ${order.orderNumber}`} value={order.status} onChange={(event) => void updateStatus(order.orderNumber, event.target.value)}>{orderStatuses.map((status) => <option value={status} key={status}>{status.replaceAll("_", " ")}</option>)}</select></td></tr>)}
             {!orders.length && <tr><td className="admin-empty" colSpan={6}>No print orders yet.</td></tr>}
           </tbody></table></div>
         </section>

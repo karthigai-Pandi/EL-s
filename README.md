@@ -9,10 +9,10 @@ The Sony India homepage is used only as a high-level layout reference: compact b
 
 ## Local Development
 
-Requirements: Node.js 22.x, npm, PostgreSQL 14+, and S3-compatible private object storage to test artwork uploads. Razorpay test credentials are needed to run checkout end to end.
+Requirements: Node.js 22.x, npm, PostgreSQL 14+, and Razorpay test credentials to run checkout end to end. Customers share design details via WhatsApp; uploading artwork is not required.
 
 1. Start PostgreSQL and create an empty `els_studio` database.
-2. In `backend`, copy `.env.example` to `.env`. Set `DATABASE_URL`, `ADMIN_TOKEN` (at least 24 characters), Razorpay test credentials, private bucket credentials, and `FRONTEND_ORIGINS=http://localhost:3000`.
+2. In `backend`, copy `.env.example` to `.env`. Set `DATABASE_URL`, `ADMIN_TOKEN` (at least 24 characters), Razorpay test credentials, and `FRONTEND_ORIGINS=http://localhost:3000`.
 3. Initialize and run the API:
 
    ```sh
@@ -48,7 +48,7 @@ Requirements: Node.js 22.x, npm, PostgreSQL 14+, and S3-compatible private objec
 
 `render.yaml` contains the service root and build/start commands. You still need to attach a managed PostgreSQL database and provide secrets in the Render dashboard.
 
-The S3-compatible artwork bucket must stay private. Configure bucket CORS to permit `PUT` from the Vercel origin and the `Content-Type` request header. Upload and admin download links expire after five minutes. Razorpay hosted checkout handles UPI, RuPay/cards, net banking and supported wallet methods; Google Pay availability depends on the customer's UPI app and device.
+Customer checkout does not require artwork storage; customers can describe their artwork in WhatsApp. If direct artwork uploads are enabled later, use a private S3-compatible bucket and configure its CORS for the website origin. Razorpay hosted checkout handles UPI, RuPay/cards, net banking and supported wallet methods; Google Pay availability depends on the customer's UPI app and device.
 
 ## Deploy Frontend To Vercel
 
@@ -64,6 +64,6 @@ Frontend variables are in the root `.env.example`. Database, payment, storage an
 
 The API exposes `GET /health`, `GET /api/services`, `GET /api/portfolio`, `POST /api/uploads/presign`, `POST /api/orders`, `POST /api/payments/verify`, `POST /api/payments/webhook`, `GET /api/orders/:orderNumber`, and token-protected routes under `/api/admin`.
 
-Order totals use current database rates and are snapshotted at creation. Artwork is validated by extension, MIME type and size before presigning; payment creation and signature verification happen on the server. Webhook event IDs are stored uniquely for retry safety. Test the full payment, webhook, storage permissions, admin workflow and fulfilment process before using live credentials.
+Order totals use current database rates and are snapshotted at creation. Customers are not asked to upload artwork; optional design discussions can happen through WhatsApp. Payment creation and signature verification happen on the server. Webhook event IDs are stored uniquely for retry safety. Test the full payment, webhook, admin workflow and fulfilment process before using live credentials.
 
 The hero, vinyl print, one-way vision, and exhibition graphics in `public/images/` are original SVG concepts. The catalog PDF was not present as a file in the workspace when this update was made, so these visuals are not exact catalog reproductions. Replace them with approved, high-resolution catalog and branding artwork when those source files are available. Also replace the sample `hello@elsstudio.in` address and use only verified, authorized client case studies before public launch.

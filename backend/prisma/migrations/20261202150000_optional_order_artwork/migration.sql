@@ -1,0 +1,3 @@
+ALTER TABLE "Order"
+  ALTER COLUMN "designFileKey" DROP NOT NULL,
+  ALTER COLUMN "designFileName" DROP NOT NULL;

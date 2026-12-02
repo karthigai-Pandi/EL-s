@@ -67,8 +67,8 @@ model Order {
   fulfillment       String
   address           String?
   notes             String?
-  designFileKey     String
-  designFileName    String
+  designFileKey     String?
+  designFileName    String?
   status            OrderStatus @default(PENDING_PAYMENT)
   paymentStatus     String      @default("CREATED")
   razorpayOrderId   String?     @unique

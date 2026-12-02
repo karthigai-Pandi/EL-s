@@ -129,6 +129,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .area-inline small { color: var(--muted); font-size: 9px; font-weight: 400; }
 .finish-label { margin-top: 20px; }
 .upload-label { margin-top: 22px; }
+.design-whatsapp { border: 1px solid var(--line); background: #fafafa; padding: 14px; }
+.design-whatsapp p { margin: 0 0 12px; color: var(--muted); font-size: 11px; line-height: 1.55; }
+.design-whatsapp a { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); font-size: 11px; font-weight: 700; }
+.design-whatsapp a:hover { color: var(--orange); }
 .upload-drop { min-height: 70px; border: 1px dashed #c5c6bc; display: flex; gap: 12px; align-items: center; padding: 12px 14px; cursor: pointer; color: var(--orange); transition: background .2s, border-color .2s; }
 .upload-drop:hover, .upload-drop.has-file { border-color: #88a439; background: #f8faef; color: #627c23; }
 .upload-drop > span { min-width: 0; color: var(--ink); font-size: 11px; font-weight: 600; overflow-wrap: anywhere; }

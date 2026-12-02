@@ -8,6 +8,7 @@
     "start": "node scripts/deploy.mjs start",
     "db:migrate": "node scripts/deploy.mjs migrate",
     "db:generate": "npm --prefix backend run db:generate",
+    "db:seed": "npm --prefix backend run db:seed",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit"
   },

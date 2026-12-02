@@ -96,21 +96,32 @@ export function OrderBuilder({ services }: { services: ServiceView[] }) {
 
   async function uploadArtwork(): Promise<UploadMeta> {
     if (!file) throw new Error("Add your artwork file to continue.");
+    let presignResponse: Response;
     try {
-      const presignResponse = await fetch(clientApiUrl("api/uploads/presign"), {
+      presignResponse = await fetch(clientApiUrl("api/uploads/presign"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fileName: file.name, contentType: file.type || "application/octet-stream", fileSize: file.size }),
       });
-      const presign = await presignResponse.json();
-      if (!presignResponse.ok) throw new Error(presign.error ?? "Could not prepare your artwork upload.");
-      const uploadResponse = await fetch(presign.uploadUrl, { method: "PUT", headers: { "Content-Type": presign.contentType }, body: file });
-      if (!uploadResponse.ok) throw new Error("Your artwork did not finish uploading. Please try again.");
-      return { key: presign.key, name: file.name };
     } catch (error) {
       if (error instanceof TypeError) throw new Error("We could not reach the checkout service. Please check your connection and try again.");
       throw error;
     }
+
+    const presign = await presignResponse.json();
+    if (!presignResponse.ok) throw new Error(presign.error ?? "Could not prepare your artwork upload.");
+
+    let uploadResponse: Response;
+    try {
+      uploadResponse = await fetch(presign.uploadUrl, { method: "PUT", headers: { "Content-Type": presign.contentType }, body: file });
+    } catch (error) {
+      if (error instanceof TypeError) {
+        throw new Error("Artwork storage could not be reached. The studio's upload bucket or its CORS settings may not be configured.");
+      }
+      throw error;
+    }
+    if (!uploadResponse.ok) throw new Error(`Artwork upload failed (HTTP ${uploadResponse.status}). Check the upload bucket configuration.`);
+    return { key: presign.key, name: file.name };
   }
 
   async function submitOrder(event: FormEvent<HTMLFormElement>) {

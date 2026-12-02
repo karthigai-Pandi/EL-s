@@ -70,7 +70,10 @@ function getStorage() {
   const bucket = process.env.S3_BUCKET;
   const accessKeyId = process.env.S3_ACCESS_KEY_ID;
   const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY;
-  if (!bucket || !accessKeyId || !secretAccessKey) throw new Error("Artwork storage is not configured.");
+  const isPlaceholder = (value: string) => /^replace-with-/i.test(value.trim());
+  if (!bucket || !accessKeyId || !secretAccessKey || isPlaceholder(bucket) || isPlaceholder(accessKeyId) || isPlaceholder(secretAccessKey)) {
+    throw new Error("Artwork storage is not configured.");
+  }
   const client = new S3Client({
     region: process.env.S3_REGION || "ap-south-1",
     endpoint: process.env.S3_ENDPOINT || undefined,
@@ -276,6 +279,9 @@ app.post("/api/admin/artwork", requireAdmin, express.json({ limit: "10kb" }), as
 app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
   const message = error instanceof Error ? error.message : "Unexpected server error.";
   if (message.includes("Origin is not allowed")) return response.status(403).json({ error: "Origin is not allowed." });
+  if (message === "Artwork storage is not configured.") {
+    return response.status(503).json({ error: "Online artwork upload is not configured. Please contact the studio." });
+  }
   console.error("API request failed", error);
   return response.status(500).json({ error: process.env.NODE_ENV === "production" ? "Request failed." : message });
 });

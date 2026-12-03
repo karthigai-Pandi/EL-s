@@ -9,10 +9,10 @@ The Sony India homepage is used only as a high-level layout reference: compact b
 
 ## Local Development
 
-Requirements: Node.js 22.x, npm, PostgreSQL 14+, and Razorpay test credentials to run checkout end to end. Customers share design details via WhatsApp; uploading artwork is not required.
+Requirements: Node.js 22.x, npm, PostgreSQL 14+, and a configured UPI ID to test checkout. Customers share design details via WhatsApp; uploading artwork is not required.
 
 1. Start PostgreSQL and create an empty `els_studio` database.
-2. In `backend`, copy `.env.example` to `.env`. Set `DATABASE_URL`, `ADMIN_TOKEN` (at least 24 characters), Razorpay test credentials, and `FRONTEND_ORIGINS=http://localhost:3000`.
+2. In `backend`, copy `.env.example` to `.env`. Set `DATABASE_URL`, `ADMIN_TOKEN` (at least 24 characters), `UPI_ID`, and `FRONTEND_ORIGINS=http://localhost:3000`.
 3. Initialize and run the API:
 
    ```sh
@@ -41,14 +41,14 @@ Requirements: Node.js 22.x, npm, PostgreSQL 14+, and Razorpay test credentials t
 2. Set **Build Command** to `npm install && npm run db:generate && npm run build`.
 3. Set **Start Command** to `npm run db:migrate && npm start`.
 4. Attach a Render PostgreSQL database and set `DATABASE_URL` to its internal connection string.
-5. Add the variables from `backend/.env.example`: `NODE_ENV=production`, `ADMIN_TOKEN`, `FRONTEND_ORIGINS`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and optional `S3_ENDPOINT`. Set `FRONTEND_ORIGINS` to the exact Vercel production URL and intended preview origins. Do not set `NODE_ENV` to `development`, `dev`, or another non-standard value on Render.
+5. Add the variables from `backend/.env.example`: `NODE_ENV=production`, `ADMIN_TOKEN`, `FRONTEND_ORIGINS`, `UPI_ID`, and `UPI_PAYEE_NAME`. Set `FRONTEND_ORIGINS` to the exact Vercel production URL and intended preview origins. Do not set `NODE_ENV` to `development`, `dev`, or another non-standard value on Render.
 6. After the first deploy, run `npm run db:seed` once from Render Shell. The seed does not overwrite existing prices or portfolio copy.
 7. Verify `https://YOUR-RENDER-SERVICE.onrender.com/health` returns `{"status":"ok","service":"els-studio-api"}`.
-8. Configure Razorpay's webhook URL as `https://YOUR-RENDER-SERVICE.onrender.com/api/payments/webhook`, subscribe to `payment.captured` and `payment.failed`, and set the signing secret as `RAZORPAY_WEBHOOK_SECRET`.
+8. Direct UPI payments are not automatically verified: confirm receipt in the merchant's UPI/bank app, then set the order status to `PAID` in the admin dashboard. Never mark an order paid based only on the customer returning from GPay.
 
 `render.yaml` contains the service root and build/start commands. You still need to attach a managed PostgreSQL database and provide secrets in the Render dashboard.
 
-Customer checkout does not require artwork storage; customers can describe their artwork in WhatsApp. If direct artwork uploads are enabled later, use a private S3-compatible bucket and configure its CORS for the website origin. Razorpay hosted checkout handles UPI, RuPay/cards, net banking and supported wallet methods; Google Pay availability depends on the customer's UPI app and device.
+Customer artwork is discussed through WhatsApp and does not need to be uploaded. UPI intents use the server-calculated order total; the browser shows a QR fallback on desktop and offers a UPI-app handoff on mobile. Payment remains pending until it is manually confirmed by the studio.
 
 ## Deploy Frontend To Vercel
 
@@ -64,6 +64,6 @@ Frontend variables are in the root `.env.example`. Database, payment, storage an
 
 The API exposes `GET /health`, `GET /api/services`, `GET /api/portfolio`, `POST /api/uploads/presign`, `POST /api/orders`, `POST /api/payments/verify`, `POST /api/payments/webhook`, `GET /api/orders/:orderNumber`, and token-protected routes under `/api/admin`.
 
-Order totals use current database rates and are snapshotted at creation. Customers are not asked to upload artwork; optional design discussions can happen through WhatsApp. Payment creation and signature verification happen on the server. Webhook event IDs are stored uniquely for retry safety. Test the full payment, webhook, admin workflow and fulfilment process before using live credentials.
+Order totals use current database rates and are snapshotted at creation. The backend builds each UPI intent with the exact two-decimal amount and a unique order reference. UPI app returns are not treated as payment confirmation; check the merchant account and manually set the order to `PAID`. Historical Razorpay verification endpoints are retained but are not used by the direct UPI checkout.
 
 The hero, vinyl print, one-way vision, and exhibition graphics in `public/images/` are original SVG concepts. The catalog PDF was not present as a file in the workspace when this update was made, so these visuals are not exact catalog reproductions. Replace them with approved, high-resolution catalog and branding artwork when those source files are available. Also replace the sample `hello@elsstudio.in` address and use only verified, authorized client case studies before public launch.

@@ -15,6 +15,10 @@ services:
         sync: false
       - key: ADMIN_TOKEN
         sync: false
+      - key: UPI_ID
+        value: karthipandi480-1@oksbi
+      - key: UPI_PAYEE_NAME
+        value: EL Studio
       - key: RAZORPAY_KEY_ID
         sync: false
       - key: RAZORPAY_KEY_SECRET

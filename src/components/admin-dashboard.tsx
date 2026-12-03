@@ -72,7 +72,9 @@ export function AdminDashboard() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
-      setOrders((current) => current.map((order) => order.orderNumber === orderNumber ? { ...order, status } : order));
+      setOrders((current) => current.map((order) => order.orderNumber === orderNumber
+        ? { ...order, status: result.order.status, paymentStatus: result.order.paymentStatus }
+        : order));
       setNotice(`${orderNumber} updated.`);
     } catch (updateError) {
       setError(updateError instanceof Error ? updateError.message : "Order status could not be updated.");
@@ -141,7 +143,7 @@ export function AdminDashboard() {
       <section className="admin-content">
         <div className="admin-title-row"><div><p className="eyebrow">Studio operations</p><h1>Orders & rates</h1></div><Link href="/" className="admin-back"><ArrowLeft size={14} /> View storefront</Link></div>
         {error && <p className="admin-alert" role="alert">{error}</p>}{notice && <p className="admin-notice" role="status">{notice}</p>}
-        <section className="admin-panel"><div className="admin-panel-heading"><div><p className="eyebrow">01 / Fulfilment</p><h2>Recent orders <span>{orders.length}</span></h2></div></div>
+        <section className="admin-panel"><div className="admin-panel-heading"><div><p className="eyebrow">01 / Fulfilment</p><h2>Recent orders <span>{orders.length}</span></h2><p className="field-hint">Confirm UPI receipt in your account before changing an order to PAID.</p></div></div>
           <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Order</th><th>Customer</th><th>Print</th><th>Total</th><th>Artwork</th><th>Status</th></tr></thead><tbody>
             {orders.map((order) => <tr key={order.id}><td><strong>{order.orderNumber}</strong><small>{new Date(order.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</small></td><td>{order.customerName}<small><a href={`mailto:${order.email}`}>{order.email}</a> · {order.phone}</small>{order.fulfillment === "delivery" && order.address && <small>{order.address}</small>}</td><td>{order.serviceName}<small>{order.areaSqft.toFixed(2)} sq ft × {order.quantity}</small></td><td>{formatINR(order.totalPaise / 100)}<small>{order.paymentStatus}</small></td><td>{order.designFileKey ? <button className="artwork-link" onClick={() => { if (order.designFileKey) void openArtwork(order.designFileKey); }}>{order.designFileName ?? "Open artwork"} ↗</button> : <span>No file uploaded</span>}</td><td><select aria-label={`Status for ${order.orderNumber}`} value={order.status} onChange={(event) => void updateStatus(order.orderNumber, event.target.value)}>{orderStatuses.map((status) => <option value={status} key={status}>{status.replaceAll("_", " ")}</option>)}</select></td></tr>)}
             {!orders.length && <tr><td className="admin-empty" colSpan={6}>No print orders yet.</td></tr>}

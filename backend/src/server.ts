@@ -15,6 +15,7 @@ const port = Number(process.env.PORT ?? 4000);
 const maxUploadBytes = 25 * 1024 * 1024;
 const maxWebhookBytes = 1024 * 1024;
 const finishOptions = { standard: 1, matte: 1.12, gloss: 1.12, weatherproof: 1.18 } as const;
+const defaultUpiId = "karthipandi480-1@oksbi";
 const statuses = new Set(Object.values(OrderStatus));
 const allowedTypes: Record<string, string[]> = {
   pdf: ["application/pdf", "application/octet-stream"],
@@ -152,9 +153,23 @@ app.post("/api/orders", express.json({ limit: "20kb" }), asyncRoute(async (reque
   if (!service?.active) return response.status(400).json({ error: "That service is not currently available." });
   const ratePerSqft = Number(service.ratePerSqft);
   const areaSqft = input.widthFt * input.heightFt;
-  const totalPaise = Math.round(ratePerSqft * areaSqft * input.quantity * finish) * 100;
+  const totalPaise = Math.round(ratePerSqft * areaSqft * input.quantity * finish * 100);
   if (totalPaise <= 0 || totalPaise > 2_000_000_000) return response.status(400).json({ error: "Estimate is outside online checkout limits. Contact the studio." });
+  const upiId = process.env.UPI_ID?.trim() || defaultUpiId;
+  const payeeName = process.env.UPI_PAYEE_NAME?.trim() || "EL Studio";
+  if (!/^[\w.-]+@[a-zA-Z0-9.-]+$/.test(upiId) || payeeName.length > 80) {
+    return response.status(503).json({ error: "Direct UPI payment is not configured correctly. Please contact the studio." });
+  }
   const orderNumber = `ELS-${new Date().toISOString().slice(2, 7).replace("-", "")}-${randomBytes(8).toString("hex").toUpperCase()}`;
+  const amount = (totalPaise / 100).toFixed(2);
+  const upiUri = `upi://pay?${new URLSearchParams({
+    pa: upiId,
+    pn: payeeName,
+    am: amount,
+    cu: "INR",
+    tr: orderNumber,
+    tn: `Order ${orderNumber}`,
+  }).toString()}`;
   const order = await prisma.order.create({ data: {
     orderNumber, serviceId: service.id, serviceName: service.name,
     widthFt: input.widthFt, heightFt: input.heightFt, areaSqft, quantity: input.quantity,
@@ -163,24 +178,9 @@ app.post("/api/orders", express.json({ limit: "20kb" }), asyncRoute(async (reque
     customerName: input.customerName, phone: input.phone, email: input.email.toLowerCase(),
     fulfillment: input.fulfillment, address: input.fulfillment === "delivery" ? input.address : null,
     notes: input.notes || null,
+    paymentStatus: "AWAITING_MANUAL_CONFIRMATION",
   } });
-
-  try {
-    const { client: razorpay, keyId } = getRazorpay();
-    const gatewayOrder = await razorpay.orders.create({ amount: totalPaise, currency: "INR", receipt: orderNumber, notes: { orderId: order.id, orderNumber } });
-    await prisma.order.update({ where: { id: order.id }, data: { razorpayOrderId: gatewayOrder.id } });
-    response.status(201).json({ key: keyId, orderNumber, razorpayOrderId: gatewayOrder.id, amount: totalPaise, currency: "INR" });
-  } catch (error) {
-    await prisma.order.update({ where: { id: order.id }, data: { status: "PAYMENT_FAILED", paymentStatus: "CREATION_FAILED" } });
-    const message = error instanceof Error ? error.message : "";
-    if (message.includes("Razorpay is not configured")) {
-      return response.status(503).json({ error: "Secure payment is temporarily unavailable. Razorpay credentials have not been configured." });
-    }
-    if (message.toLowerCase().includes("authentication") || message.toLowerCase().includes("razorpay")) {
-      return response.status(502).json({ error: "The payment gateway rejected the checkout request. Check the Razorpay credentials." });
-    }
-    throw error;
-  }
+  response.status(201).json({ orderNumber, amount, currency: "INR", upiId, payeeName, upiUri, paymentStatus: order.paymentStatus });
 }));
 
 app.post("/api/payments/verify", express.json({ limit: "10kb" }), asyncRoute(async (request, response) => {
@@ -229,7 +229,7 @@ app.post("/api/payments/webhook", express.raw({ type: "application/json", limit:
 app.get("/api/orders/:orderNumber", asyncRoute(async (request, response) => {
   const orderNumber = request.params.orderNumber;
   if (typeof orderNumber !== "string") return response.status(400).json({ error: "Invalid order reference." });
-  const order = await prisma.order.findUnique({ where: { orderNumber }, select: { orderNumber: true, serviceName: true, totalPaise: true, status: true, createdAt: true } });
+  const order = await prisma.order.findUnique({ where: { orderNumber }, select: { orderNumber: true, serviceName: true, totalPaise: true, status: true, paymentStatus: true, createdAt: true } });
   if (!order) return response.status(404).json({ error: "Order not found." });
   response.json({ order });
 }));
@@ -246,7 +246,12 @@ app.get("/api/admin/orders", requireAdmin, asyncRoute(async (_request, response)
 app.patch("/api/admin/orders", requireAdmin, express.json({ limit: "10kb" }), asyncRoute(async (request, response) => {
   const parsed = z.object({ orderNumber: z.string().min(1), status: z.string().refine((value) => statuses.has(value as OrderStatus)) }).safeParse(request.body);
   if (!parsed.success) return response.status(400).json({ error: "Choose a valid order status." });
-  const order = await prisma.order.update({ where: { orderNumber: parsed.data.orderNumber }, data: { status: parsed.data.status as OrderStatus }, select: { orderNumber: true, status: true } });
+  const status = parsed.data.status as OrderStatus;
+  const order = await prisma.order.update({
+    where: { orderNumber: parsed.data.orderNumber },
+    data: { status, ...(status === "PAID" ? { paymentStatus: "CONFIRMED_MANUALLY" } : {}) },
+    select: { orderNumber: true, status: true, paymentStatus: true },
+  });
   response.json({ order });
 }));
 

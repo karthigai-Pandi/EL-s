@@ -2,27 +2,25 @@
 
 import { ChangeEvent, FormEvent, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, LoaderCircle, LockKeyhole, MessageCircle, Plus, Minus, ShieldCheck } from "lucide-react";
+import { ChevronDown, LoaderCircle, LockKeyhole, MessageCircle, Plus, Minus, ShieldCheck, QrCode } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { finishOptions, formatINR, type ServiceView } from "@/lib/catalog";
 import { clientApiUrl } from "@/lib/api";
 
-type CheckoutPayload = { key: string; orderNumber: string; razorpayOrderId: string; amount: number; currency: "INR" };
-
-type RazorpayOptions = {
-  key: string;
-  amount: number;
-  currency: string;
-  name: string;
-  description: string;
-  order_id: string;
-  prefill: { name: string; email: string; contact: string };
-  theme: { color: string };
-  handler: (response: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => void;
-  modal: { ondismiss: () => void };
+type UpiCheckout = {
+  orderNumber: string;
+  amount: string;
+  currency: "INR";
+  upiId: string;
+  payeeName: string;
+  upiUri: string;
+  paymentStatus: "AWAITING_MANUAL_CONFIRMATION";
 };
 
-declare global {
-  interface Window { Razorpay?: new (options: RazorpayOptions) => { open: () => void; on: (event: string, callback: (response: { error?: { description?: string } }) => void) => void }; }
+function androidGpayIntent(upiUri: string) {
+  const query = upiUri.replace(/^upi:\/\/pay\?/, "");
+  const fallback = encodeURIComponent(upiUri);
+  return `intent://pay?${query}#Intent;scheme=upi;package=com.google.android.apps.nbu.paisa.user;S.browser_fallback_url=${fallback};end`;
 }
 
 export function OrderBuilder({ services }: { services: ServiceView[] }) {
@@ -34,6 +32,7 @@ export function OrderBuilder({ services }: { services: ServiceView[] }) {
   const [heightIn, setHeightIn] = useState("0");
   const [quantity, setQuantity] = useState(1);
   const [finish, setFinish] = useState<(typeof finishOptions)[number]["id"]>("standard");
+  const [payment, setPayment] = useState<UpiCheckout | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [customer, setCustomer] = useState({ name: "", phone: "", email: "", fulfillment: "delivery", address: "", notes: "" });
@@ -55,33 +54,15 @@ export function OrderBuilder({ services }: { services: ServiceView[] }) {
     setCustomer((current) => ({ ...current, [event.target.name]: event.target.value }));
   }
 
-  async function getRazorpay() {
-    if (window.Razorpay) return window.Razorpay;
-    await new Promise<void>((resolve, reject) => {
-      const existing = document.querySelector<HTMLScriptElement>("script[data-razorpay]");
-      if (existing) {
-        existing.addEventListener("load", () => resolve(), { once: true });
-        existing.addEventListener("error", () => reject(new Error("Payment checkout could not load.")), { once: true });
-        return;
-      }
-      const script = document.createElement("script");
-      script.src = "https://checkout.razorpay.com/v1/checkout.js";
-      script.dataset.razorpay = "true";
-      script.onload = () => resolve();
-      script.onerror = () => reject(new Error("Payment checkout could not load."));
-      document.body.appendChild(script);
-    });
-    if (!window.Razorpay) throw new Error("Payment checkout is unavailable.");
-    return window.Razorpay;
-  }
-
   async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const isAndroid = /Android/i.test(navigator.userAgent);
+    const paymentWindow = isAndroid && selectedService && area > 0 ? window.open("about:blank", "_blank") : null;
     setBusy(true);
     setMessage("");
     try {
       if (!selectedService || area <= 0) throw new Error("Enter a width and height greater than zero.");
-      let order: CheckoutPayload & { error?: string };
+      let order: UpiCheckout & { error?: string };
       try {
         const orderResponse = await fetch(clientApiUrl("api/orders"), {
           method: "POST",
@@ -96,53 +77,26 @@ export function OrderBuilder({ services }: { services: ServiceView[] }) {
         });
         const responseText = await orderResponse.text();
         try {
-          order = JSON.parse(responseText) as CheckoutPayload & { error?: string };
+          order = JSON.parse(responseText) as UpiCheckout & { error?: string };
         } catch {
           throw new Error("The checkout service returned an invalid response.");
         }
         if (!orderResponse.ok) throw new Error(order.error ?? "We could not create your order.");
+        if (!order.upiUri || !order.orderNumber || !/^\d+\.\d{2}$/.test(order.amount)) {
+          throw new Error("The payment service returned incomplete UPI details. Please contact the studio.");
+        }
       } catch (error) {
         if (error instanceof TypeError) throw new Error("We could not reach the payment service. Please try again.");
         throw error;
       }
-      const Razorpay = await getRazorpay();
-      const checkout = new Razorpay({
-        key: order.key,
-        amount: order.amount,
-        currency: order.currency,
-        name: "EL's Studio",
-        description: `${selectedService.shortName} · ${area.toFixed(2)} sq ft × ${quantity}`,
-        order_id: order.razorpayOrderId,
-        prefill: { name: customer.name, email: customer.email, contact: customer.phone },
-        theme: { color: "#f15d3e" },
-        handler: async (response) => {
-          try {
-            const verify = await fetch(clientApiUrl("api/payments/verify"), {
-              method: "POST", headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ orderNumber: order.orderNumber, ...response }),
-            });
-            const verificationText = await verify.text();
-            let result: { ok?: boolean; error?: string };
-            try {
-              result = JSON.parse(verificationText) as { ok?: boolean; error?: string };
-            } catch {
-              throw new Error("The payment confirmation service returned an invalid response.");
-            }
-            if (!verify.ok) throw new Error(result.error ?? "Payment verification is still processing.");
-            router.push(`/order/${order.orderNumber}`);
-          } catch (error) {
-            setMessage(error instanceof Error ? error.message : "Payment confirmation is still processing. Your order will update shortly.");
-            setBusy(false);
-          }
-        },
-        modal: { ondismiss: () => setBusy(false) },
-      });
-      checkout.on("payment.failed", (response) => {
-        setMessage(response.error?.description ?? "Payment did not go through. You can try again.");
-        setBusy(false);
-      });
-      checkout.open();
+      setPayment(order);
+      setBusy(false);
+      if (isAndroid) {
+        if (paymentWindow) paymentWindow.location.href = androidGpayIntent(order.upiUri);
+        else window.location.href = androidGpayIntent(order.upiUri);
+      }
     } catch (error) {
+      paymentWindow?.close();
       setMessage(error instanceof Error ? error.message : "Something went wrong. Please try again.");
       setBusy(false);
     }
@@ -195,11 +149,33 @@ export function OrderBuilder({ services }: { services: ServiceView[] }) {
         <p>Taxes and delivery, if applicable, are confirmed before production.</p>
       </div>
       {message && <p className="form-error checkout-message" role="alert">{message}</p>}
-      <button className="pay-button" type="submit" disabled={busy || !selectedService || total <= 0}>
-        {busy ? <><LoaderCircle className="spin" size={17} /> Preparing secure checkout…</> : <>Continue to payment <span>{formatINR(total)}</span></>}
+      <button className="pay-button" type="submit" disabled={busy || !selectedService || total <= 0 || Boolean(payment)}>
+        {busy ? <><LoaderCircle className="spin" size={17} /> Preparing UPI payment…</> : <>Continue to payment <span>{formatINR(total)}</span></>}
       </button>
-      <p className="payment-trust"><LockKeyhole size={13} /> Secure checkout via Razorpay <span>·</span> UPI <span>·</span> RuPay <span>·</span> Cards <span>·</span> Net banking</p>
-      <div className="payment-footnote"><ShieldCheck size={14} /><span>Final production starts after artwork review and payment confirmation.</span></div>
+      {payment && (
+        <section className="upi-payment" aria-labelledby="upi-payment-title">
+          <div className="upi-payment-heading">
+            <span className="upi-payment-icon"><QrCode size={18} /></span>
+            <div><p className="eyebrow">Order {payment.orderNumber}</p><h3 id="upi-payment-title">Pay with GPay or UPI</h3></div>
+          </div>
+          <div className="upi-payment-total"><span>Exact order total</span><strong>{formatINR(Number(payment.amount))}</strong></div>
+          <p className="upi-payee">Pay to <strong>{payment.payeeName}</strong> · <span>{payment.upiId}</span></p>
+          <div className="upi-qr-code"><QRCodeSVG value={payment.upiUri} size={208} level="Q" includeMargin title={`UPI payment QR for order ${payment.orderNumber}`} /></div>
+          <p className="upi-help">Scan this QR with GPay or another UPI app. Check the recipient and exact amount in your app before approving.</p>
+          <div className="upi-actions">
+            <a className="pay-button upi-app-button" href={payment.upiUri} onClick={(event) => {
+              if (/Android/i.test(navigator.userAgent)) {
+                event.preventDefault();
+                window.location.href = androidGpayIntent(payment.upiUri);
+              }
+            }}>Open in GPay / UPI app <span>₹{payment.amount}</span></a>
+            <button type="button" className="upi-status-button" onClick={() => router.push(`/order/${payment.orderNumber}`)}>I&apos;ve returned — check order status</button>
+          </div>
+          <p className="upi-pending-note"><ShieldCheck size={14} /> Payment stays pending until the studio confirms receipt. Returning from GPay does not confirm payment.</p>
+        </section>
+      )}
+      <p className="payment-trust"><LockKeyhole size={13} /> Direct UPI transfer <span>·</span> Google Pay <span>·</span> Other UPI apps</p>
+      <div className="payment-footnote"><ShieldCheck size={14} /><span>We verify receipt manually before confirming your order.</span></div>
     </form>
   );
 }
